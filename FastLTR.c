@@ -1,10 +1,10 @@
 /*******************************************************************************************
  *
- *  Search an assembly for satellitic repeats
+ *  Search an assembly for Long Terminal Repeats (direct repeats 3-20Kbp apart)
  *
  *  Author:   Gene Myers
  *  Creation: Jan 2024
- *  Last Mod: July 2025
+ *  Last Mod: Nov 2026  (calling conventions and .1ano output as for FasTAN and FasTIR)
  *
  ********************************************************************************************/
 
@@ -35,14 +35,15 @@
 #define BLOCK_OVERLAP  20000  //  Must be less than 32000
 
 #define TSPACE     100
-#define VERSION  "0.5"
-#define MBUF_LEN   200  //  Must be even
+#define VERSION  "0.9"
 
-static char *Usage = "[-vM] [-T(8)] <source:path>[<fa_extn>|<1_extn>|.1gdb] <target>[.1aln]";
+static char *Usage = "[-vamp] [-T(8)] [-o<target>] <source:path>[<fa_extn>|<1_extn>|.1gdb]";
 
 static int NTHREADS;
 static int VERBOSE;
-static int MAKE_MASK;
+static int MAKE_ALN;
+static int MAKE_ANO;
+static int PARSE;
 
 static char dna[4] = { 'a', 'c', 'g', 't' };
 
@@ -90,14 +91,11 @@ typedef struct
      int         tmax;     //  i64 trace vector for 1-file
      int64      *trace;
 
-     OneFile    *mfile;
-     int64      *mlist;
-     char       *mstring;
-
-     int         mint;
-     char       *mstr;
+     OneFile    *mfile;    //  .1ano output
      int         mscf;
      int64       moff;
+
+     int64       nhits;    //  # of LTR pairs found by this thread
    } S_Bundle;
 
   //  Return average diagonal of trace points + the 2 end points
@@ -151,11 +149,7 @@ static int spectrum_block(uint8 *seq, int off, int len, S_Bundle *bundle)
   int64      *t64   = bundle->trace;
   int         tmax  = bundle->tmax;
 
-  int64      *mlist   = bundle->mlist;
-  char       *mstring = bundle->mstring;
   OneFile    *mfile   = bundle->mfile;
-  int         mint    = bundle->mint;
-  char       *mstr    = bundle->mstr;
   int         mscf    = bundle->mscf;
   int64       moff    = bundle->moff;
 
@@ -178,6 +172,7 @@ static int spectrum_block(uint8 *seq, int off, int len, S_Bundle *bundle)
   hits  = post + 0x08000;
 
   (void) off;
+  (void) freq;
 
 #ifdef PROLOG
   printf("\nPANEL %d-%d\n",off,off+0x8000);
@@ -391,32 +386,48 @@ static int spectrum_block(uint8 *seq, int off, int len, S_Bundle *bundle)
 
             unit = ave_tp_diag(path);
 
-            if (over->path.tlen > tmax)
-              { tmax = bundle->tmax = 1.2*over->path.tlen + 1000;
-                t64  = bundle->trace = realloc(t64,sizeof(int64)*tmax);
-              }
-            Write_Aln_Overlap(ofile,over);
-            Compress_TraceTo8(over,0);
-            Write_Aln_Trace(ofile,over->path.trace,over->path.tlen,t64,unit);
+            //  The A-interval [abpos,aepos) is the 3' LTR and the B-interval [bbpos,bepos)
+            //    the 5' LTR; the element is [bbpos,aepos).
 
-            if (MAKE_MASK)
-              { if (mint >= MBUF_LEN)
-                  { oneInt(mfile,0) = mscf;
-                    oneWriteLine(mfile,'M',mint,mlist);
-                    oneWriteLine(mfile,'L',mstr-mstring,mstring);
-                    mint = 0;
-                    mstr = mstring;
+            bundle->nhits += 1;
+
+            if (MAKE_ALN)
+              { if (over->path.tlen > tmax)
+                  { tmax = bundle->tmax = 1.2*over->path.tlen + 1000;
+                    t64  = bundle->trace = realloc(t64,sizeof(int64)*tmax);
+                    if (t64 == NULL)
+                      { fprintf(stderr,"%s: Out of memory growing trace buffer\n",Prog_Name);
+                        exit (1);
+                      }
                   }
-                if (mint == 0)
-                  mstr += sprintf(mstr,"%d",unit);
-                else
-                  mstr += sprintf(mstr,"\t%d",unit);
-                mlist[mint++] = path->bbpos + moff;
-                mlist[mint++] = path->aepos + moff;
+                Write_Aln_Overlap(ofile,over);
+                Compress_TraceTo8(over,0);
+                Write_Aln_Trace(ofile,over->path.trace,over->path.tlen,t64,unit);
+              }
+
+            if (MAKE_ANO)
+              { char  mstring[40];
+                int   mlen;
+                int64 plist[2];
+
+                oneInt(mfile,0) = mscf;            //  whole element, scaffold coordinates
+                oneInt(mfile,1) = path->bbpos + moff;
+                oneInt(mfile,2) = path->aepos + moff;
+                oneWriteLine(mfile,'M',0,NULL);
+                mlen = sprintf(mstring,"%d:%d",path->bepos-path->bbpos,path->aepos-path->abpos);
+                oneWriteLine(mfile,'L',mlen,mstring);           //  5' and 3' LTR lengths
+                oneInt(mfile,0) = (100.*path->diffs) / (path->aepos-path->abpos);
+                oneWriteLine(mfile,'X',0,NULL);
+                if (PARSE)                         //  inner LTR boundaries, relative to element start
+                  { plist[0] = path->bepos - path->bbpos;
+                    plist[1] = path->abpos - path->bbpos;
+                    oneWriteLine(mfile,'P',2,plist);
+                  }
               }
 
 #if defined(SHOW_ALIGNMENTS) || defined(DO_CUT)
-            Decompress_TraceTo16(over);
+            if (MAKE_ALN)
+              Decompress_TraceTo16(over);
             Compute_Trace_PTS(align,work,100,GREEDIEST,d-wide,d+wide);
 #endif
 
@@ -451,9 +462,6 @@ static int spectrum_block(uint8 *seq, int off, int len, S_Bundle *bundle)
               outhit = path->aepos;
           }
       }
-
-    bundle->mint = mint;
-    bundle->mstr = mstr;
 
     return (outhit);
   }
@@ -495,12 +503,13 @@ static void *compress_thread(void *args)
 #endif
 
   clen = gdb->contigs[i].clen;
+
+  if (clen < 8)                  //  Too short to hold an 8-mer: nothing to scan
+    goto release;
   bundle->align->aseq  = bundle->align->bseq = (char *) buffer;
   bundle->align->alen  = bundle->align->blen = clen;
   bundle->over->bread  = i;
 
-  bundle->mint = 0;
-  bundle->mstr = bundle->mstring;
   bundle->mscf = gdb->contigs[i].scaf;
   bundle->moff = gdb->contigs[i].sbeg;
 
@@ -520,12 +529,7 @@ static void *compress_thread(void *args)
           }
       }
 
-  if (bundle->mint > 0)
-    { oneInt(bundle->mfile,0) = bundle->mscf;
-      oneWriteLine(bundle->mfile,'M',bundle->mint,bundle->mlist);
-      oneWriteLine(bundle->mfile,'L',bundle->mstr-bundle->mstring,bundle->mstring);
-    }
- 
+release:
   pthread_mutex_lock(&TMUTEX);   //  Put this thread back on the avail stack
     Tstack[Tavail++] = bundle->tid;
   pthread_mutex_unlock(&TMUTEX);
@@ -546,9 +550,10 @@ int main(int argc, char *argv[])
 { FILE     **units;
   char      *spath;
   GDB       _gdb, *gdb = &_gdb;
-  OneFile   *Ofile;
-  OneFile   *Mfile;
-  OneSchema *anoSchema;
+  char      *TRGT_PATH;
+  OneFile   *Ofile = NULL;
+  OneFile   *Mfile = NULL;
+  OneSchema *anoSchema = NULL;
 
   (void) Print_Seq;
   (void) emer;
@@ -561,14 +566,18 @@ int main(int argc, char *argv[])
 
     ARG_INIT("FastLTR")
 
-    NTHREADS = 8;
+    NTHREADS  = 8;
+    TRGT_PATH = NULL;
 
     j = 1;
     for (i = 1; i < argc; i++)
       if (argv[i][0] == '-')
         switch (argv[i][1])
         { default:
-            ARG_FLAGS("vM")
+            ARG_FLAGS("vamp")
+            break;
+          case 'o':
+            TRGT_PATH = argv[i]+2;
             break;
           case 'T':
             ARG_NON_NEGATIVE(NTHREADS,"number of threads to use");
@@ -578,18 +587,35 @@ int main(int argc, char *argv[])
         argv[j++] = argv[i];
     argc = j;
 
-    VERBOSE   = flags['v'];
-    MAKE_MASK = flags['M'];
+    VERBOSE  = flags['v'];
+    MAKE_ALN = flags['a'];
+    MAKE_ANO = flags['m'];
+    PARSE    = flags['p'];
 
-    if (argc != 3)
+    if (argc != 2)
       { fprintf(stderr,"Usage: %s %s\n",Prog_Name,Usage);
         fprintf(stderr,"\n");
         fprintf(stderr,"           <fa_extn> = (.fa|.fna|.fasta)[.gz]\n");
         fprintf(stderr,"           <1_extn>  = any valid 1-code sequence file type\n");
         fprintf(stderr,"\n");
         fprintf(stderr,"      -v: Verbose mode, output statistics as proceed.\n");
+        fprintf(stderr,"      -a: Make a .1aln of all the hits found.\n");
+        fprintf(stderr,"      -m: Make a .1ano mask of the hits found.\n");
+        fprintf(stderr,"      -p: Add the inner LTR boundaries of each hit as a P-line.\n");
+        fprintf(stderr,"\n");
+        fprintf(stderr,"      -o: Root path of .1aln/.1ano file (default root path of input).\n");
         fprintf(stderr,"      -T: Number of threads to use.\n");
-        fprintf(stderr,"      -M: Make a .1ano mask of the hits found.\n");
+        exit (1);
+      }
+
+    if (NTHREADS < 1)
+      NTHREADS = 1;
+    if (! (MAKE_ALN || MAKE_ANO))
+      { fprintf(stderr,"%s: Must set at least one of -a or -m options\n",Prog_Name);
+        exit (1);
+      }
+    if (PARSE && !MAKE_ANO)
+      { fprintf(stderr,"%s: Must set -m if -p is set\n",Prog_Name);
         exit (1);
       }
   }
@@ -603,37 +629,50 @@ int main(int argc, char *argv[])
 
     free(cpath);
 
-    if (MAKE_MASK && ftype != IS_GDB)
+    if (MAKE_ANO && ftype != IS_GDB)
       { fprintf(stderr,"%s: The source must be a GDB when masking (-m) is on\n",Prog_Name);
         exit (1);
       }
-  
+
     units = Get_GDB(gdb,spath,".",NTHREADS,NULL);
 
-    //  Open 1aln file for threaded writing
+    //  Get target root path (strip a .1aln or .1ano suffix if given)
 
-    APATH = PathTo(argv[2]);
-    AROOT = Root(argv[2],".1aln");
+    if (TRGT_PATH == NULL)
+      { AROOT = Root(spath,NULL);
+        APATH = PathTo(spath);
+      }
+    else
+      { int tlen = strlen(TRGT_PATH);
+
+        if (tlen > 5 && strcasecmp(TRGT_PATH+(tlen-5),".1ano") == 0)
+          AROOT = Root(TRGT_PATH,".1ano");
+        else
+          AROOT = Root(TRGT_PATH,".1aln");
+        APATH = PathTo(TRGT_PATH);
+      }
+
     cpath = getcwd(NULL,0);
 
-    Ofile = open_Aln_Write(Catenate(APATH,"/",AROOT,".1aln"),NTHREADS,Prog_Name,VERSION,
-                           Command_Line,TSPACE,spath,NULL,cpath);
+    //  Open output files
 
-    if (MAKE_MASK)
+    if (MAKE_ALN)
+      { Ofile = open_Aln_Write(Catenate(APATH,"/",AROOT,".1aln"),NTHREADS,Prog_Name,VERSION,
+                               Command_Line,TSPACE,spath,NULL,cpath);
+        Write_Skeleton(Ofile,gdb);
+      }
+
+    if (MAKE_ANO)
       { anoSchema = make_ANO_Schema();
         Mfile = oneFileOpenWriteNew(Catenate(APATH,"/",AROOT,".1ano"),anoSchema,"ano",1,NTHREADS);
-
         oneAddProvenance(Mfile,Prog_Name,VERSION,Command_Line);
-
         oneAddReference(Mfile,gdb->srcpath,1);
-
         Write_Skeleton(Mfile,gdb);
       }
+
     free(cpath);
     free(AROOT);
     free(APATH);
-
-    Write_Skeleton(Ofile,gdb);
   }
 
   if (VERBOSE)
@@ -645,13 +684,15 @@ int main(int argc, char *argv[])
 
   { int       i, tid;
     int       done, launch;
+    int64     nhits;
     pthread_t threads[NTHREADS];
     S_Bundle  parm[NTHREADS];
     int       tstack[NTHREADS];
 
     for (i = 0; i < NTHREADS; i++)
       { parm[i].tid   = i;
-        parm[i].ofile = Ofile + i;
+        parm[i].ofile = MAKE_ALN ? Ofile + i : NULL;
+        parm[i].mfile = MAKE_ANO ? Mfile + i : NULL;
         parm[i].gdb   = &parm[i]._gdb;
         parm[i]._gdb  = _gdb;
         parm[i]._gdb.seqs = units[i];
@@ -667,19 +708,11 @@ int main(int argc, char *argv[])
         parm[i].over->flags  = 0;
         parm[i].block   = malloc(9*0x10000);   // 576KB
         parm[i].buffer  = ((uint8 *) malloc(gdb->maxctg + 4)) + 1;
-        if (MAKE_MASK)
-          { parm[i].mfile   = Mfile + i;
-            parm[i].mlist   = malloc(sizeof(int64)*MBUF_LEN);
-            parm[i].mstring = malloc(11*MBUF_LEN);
-          }
         parm[i].tmax    = 10000;
         parm[i].trace   = malloc(sizeof(int64)*10000);
+        parm[i].nhits   = 0;
 
-        if (parm[i].block == NULL || parm[i].buffer == NULL || parm[i].trace == NULL)
-          { fprintf(stderr,"%s: Not enough memory\n",Prog_Name);
-            exit (1);
-          }
-        if (MAKE_MASK && (parm[i].mlist == NULL || parm[i].mstring == NULL))
+        if (parm[i].block == NULL || parm[i].buffer == (uint8 *) 1 || parm[i].trace == NULL)
           { fprintf(stderr,"%s: Not enough memory\n",Prog_Name);
             exit (1);
           }
@@ -717,51 +750,50 @@ int main(int argc, char *argv[])
               fprintf(stderr,"\r  Launched %3d  Finished %3d",launch,done);
             else
               fprintf(stderr,"\r  Launched %3d  Finished   0",launch);
-            fflush(stdout);
+            fflush(stderr);
           }
 
         pthread_create(threads+tid,NULL,compress_thread,parm+tid);
         pthread_detach(threads[tid]);
       }
 
-#ifndef DEBUG_THREADS
     pthread_mutex_lock(&TMUTEX);   //  Wait for all the jobs to complete
     while (Tavail < NTHREADS)
       { pthread_cond_wait(&TCOND,&TMUTEX);
         done += 1;
         if (VERBOSE)
           { fprintf(stderr,"\r  Launched %3d  Finished %3d",gdb->ncontig,done);
-            fflush(stdout);
+            fflush(stderr);
           }
       }
     pthread_mutex_unlock(&TMUTEX);
-#endif
 
-   if (VERBOSE)
-     { fprintf(stderr,"\n");
-       fflush(stderr);
-     }
+    nhits = 0;
+    for (i = 0; i < NTHREADS; i++)
+      nhits += parm[i].nhits;
+
+    if (VERBOSE)
+      { fprintf(stderr,"\n\n  Found %lld LTR pairs\n\n",nhits);
+        fflush(stderr);
+      }
 
     for (i = 0; i < NTHREADS; i++)
       { free(parm[i].trace);
-        if (MAKE_MASK)
-          { free(parm[i].mstring);
-            free(parm[i].mlist);
-          }
         free(parm[i].buffer-1);
         free(parm[i].block);
         if (i == 0)
           Free_Align_Spec(parm[i].spec);
         else
-          fclose(_gdb.seqs);
+          fclose(units[i]);
         Free_Work_Data(parm[i].work);
       }
 
-    if (MAKE_MASK)
+    if (MAKE_ANO)
       { oneFileClose(Mfile);
         oneSchemaDestroy(anoSchema);
       }
-    oneFileClose(Ofile);
+    if (MAKE_ALN)
+      oneFileClose(Ofile);
 
     if (NTHREADS > 1)
       free(units);
