@@ -574,7 +574,7 @@ int main(int argc, char *argv[])
       if (argv[i][0] == '-')
         switch (argv[i][1])
         { default:
-            ARG_FLAGS("vamp")
+            ARG_FLAGS("vampM")            //  -M: legacy alias of -m (not in the usage)
             break;
           case 'o':
             TRGT_PATH = argv[i]+2;
@@ -591,6 +591,31 @@ int main(int argc, char *argv[])
     MAKE_ALN = flags['a'];
     MAKE_ANO = flags['m'];
     PARSE    = flags['p'];
+
+    //  Legacy interface: "FastLTR [-vM] [-T(8)] <source> <target>[.1aln]" always wrote a .1aln
+    //    to <target> and -M added a .1ano.  Still accepted, mapped onto -a/-m/-o, with a note.
+
+    if (argc == 3 || flags['M'])
+      { if (argc == 3)
+          { if (TRGT_PATH != NULL)
+              { fprintf(stderr,"%s: Give the target either with -o or as a second argument, not both\n",
+                               Prog_Name);
+                exit (1);
+              }
+            TRGT_PATH = argv[2];
+            argc = 2;
+          }
+        MAKE_ALN = 1;
+        if (flags['M'])
+          MAKE_ANO = 1;
+        fprintf(stderr,"%s: this is the legacy interface, please use instead:\n",Prog_Name);
+        fprintf(stderr,"    %s -%sa%s%s",Prog_Name,VERBOSE ? "v" : "",MAKE_ANO ? "m" : "",PARSE ? "p" : "");
+        if (NTHREADS != 8)
+          fprintf(stderr," -T%d",NTHREADS);
+        if (TRGT_PATH != NULL)
+          fprintf(stderr," -o%s",TRGT_PATH);
+        fprintf(stderr," %s\n",argv[1]);
+      }
 
     if (argc != 2)
       { fprintf(stderr,"Usage: %s %s\n",Prog_Name,Usage);
