@@ -167,7 +167,7 @@ int Get_GDB_Paths(char *source, char *target, char **spath, char **tpath, int no
 
   OneSchema *schema;
   char *p, *e;
-  int   i, tmax;
+  int   i, l, tmax;
   FILE *input;
   struct stat status;
 
@@ -220,9 +220,10 @@ int Get_GDB_Paths(char *source, char *target, char **spath, char **tpath, int no
     }
 
   if (i == 4)
-    { e = SROOT + strlen(SROOT);
+    { l = strlen(SROOT);
+      e = SROOT + l;
       for (i = 1; i < 4; i++)
-        if (strcmp(e-suflen[i],suffix[i]) == 0)
+        if (l >= suflen[i] && strcmp(e-suflen[i],suffix[i]) == 0)
           break;
       if (i >= 4)
         { EPRINTF("Could not find valid extension of %s",SROOT);
@@ -235,9 +236,10 @@ int Get_GDB_Paths(char *source, char *target, char **spath, char **tpath, int no
       SEXTN = suffix[i];
     }
   else if (i == 0)
-    { e = SROOT + strlen(SROOT);
+    { l = strlen(SROOT);
+      e = SROOT + l;
       for (i = tmax; i >= 1; i--)
-        if (strcmp(e-suflen[i],suffix[i]) == 0 && i != 4)
+        if (l >= suflen[i] && strcmp(e-suflen[i],suffix[i]) == 0 && i != 4)
           break;
       if (i > 0)
         { e[-suflen[i]] = '\0';
@@ -1189,7 +1191,7 @@ int Read_GDB(GDB *gdb, char *path)
 
     pwd = PathTo(path);
     e = path + strlen(path);
-    if (strcmp(e-5,".1gdb") == 0)
+    if (e-path >= 5 && strcmp(e-5,".1gdb") == 0)
       root = Root(path,".1gdb");
     else
       root = Root(path,".gdb");
@@ -1539,7 +1541,7 @@ int Write_GDB(GDB *gdb, char *tpath)
 
     pwd = PathTo(tpath);
     e = tpath + strlen(tpath);
-    if (strcmp(e-4,".gdb") == 0)
+    if (e-tpath >= 4 && strcmp(e-4,".gdb") == 0)
       { root = Root(tpath,".gdb");
         binary = false;
       }
@@ -2033,14 +2035,15 @@ endofsketch:
   gdb->seqstate = EXTERNAL;
   gdb->seqs     = NULL;
 
-  source += strlen(source);
-  if (strcmp(source-3,".gz") == 0)
+  len = strlen(source);
+  source += len;
+  if (len >= 3 && strcmp(source-3,".gz") == 0)
     gdb->seqsrc = IS_FA_GZ;
-  else if (strcmp(source-3,".fa") == 0)
+  else if (len >= 3 && strcmp(source-3,".fa") == 0)
     gdb->seqsrc = IS_FA;
-  else if (strcmp(source-4,".fna") == 0)
+  else if (len >= 4 && strcmp(source-4,".fna") == 0)
     gdb->seqsrc = IS_FA;
-  else if (strcmp(source-6,".fasta") == 0)
+  else if (len >= 6 && strcmp(source-6,".fasta") == 0)
     gdb->seqsrc = IS_FA;
   else
     gdb->seqsrc = IS_ONE;

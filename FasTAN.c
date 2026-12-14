@@ -38,7 +38,7 @@
 #define BLOCK_OVERLAP  0x6000
 
 #define TSPACE     100
-#define VERSION  "0.5"
+#define VERSION  "0.9"
 #define MBUF_LEN   200  //  Must be even
 
 static char *Usage = "[-vamp] [-T(8)] [-o<target>] <source:path>[<fa_extn>|<1_extn>|.1gdb]";
@@ -650,6 +650,8 @@ static int spectrum_block(uint8 *seq, int off, int len, S_Bundle *bundle)
   int     l7;
   double  freq[4];
 
+  if (len < 8) return (0);
+
   count = (uint16 *) bundle->block;
   index = count + 0x10000;
   diags = index + 0x08000; 
@@ -919,8 +921,6 @@ static int spectrum_block(uint8 *seq, int off, int len, S_Bundle *bundle)
               { for (f = (path->abpos-off); f < end; f++)
                   seq[f] = 4;
                 end = path->bepos-off;
-                for (f = beg; f < end; f++)
-                  seq[f] = 4;
 
 #ifdef SHOW_ALIGNMENTS
                 printf("  Near Tandem len = %d gap = %d\n",
@@ -948,10 +948,10 @@ static int spectrum_block(uint8 *seq, int off, int len, S_Bundle *bundle)
 
                     free(part);
                   }
-
-                for (f = beg; f < end; f++)
-                  seq[f] = 4;
               }
+
+	    for (f = beg; f < end; f++)
+              seq[f] = 4;
 
             if (path->aepos > outhit)
               outhit = path->aepos;
@@ -998,6 +998,9 @@ static void *compress_thread(void *args)
 #endif
 
   clen = gdb->contigs[i].clen;
+
+  if (clen < 8)                  //  Too short to hold an 8-mer: nothing to scan
+    goto release;
   bundle->align->aseq  = bundle->align->bseq = (char *) buffer;
   bundle->align->alen  = bundle->align->blen = clen;
   bundle->over->bread  = i;
@@ -1021,6 +1024,7 @@ static void *compress_thread(void *args)
           }
       }
 
+release:
   pthread_mutex_lock(&TMUTEX);   //  Put this thread back on the avail stack
     Tstack[Tavail++] = bundle->tid;
   pthread_mutex_unlock(&TMUTEX);
@@ -1132,11 +1136,12 @@ int main(int argc, char *argv[])
         APATH = PathTo(spath);
       }
     else
-      { if (strcmp(TRGT_PATH + (strlen(TRGT_PATH)-4), ".1aln") ||
-            strcmp(TRGT_PATH + (strlen(TRGT_PATH)-4), ".1ano"))
-          AROOT = Root(TRGT_PATH,NULL);
+      { int tlen = strlen(TRGT_PATH);
+
+        if (tlen > 5 && strcasecmp(TRGT_PATH+(tlen-5),".1ano") == 0)
+          AROOT = Root(TRGT_PATH,".1ano");
         else
-          AROOT = Root(TRGT_PATH,"");
+          AROOT = Root(TRGT_PATH,".1aln");
         APATH = PathTo(TRGT_PATH);
       }
 

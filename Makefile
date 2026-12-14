@@ -4,7 +4,7 @@ CFLAGS = -O3 -Wall -Wextra -Wno-unused-result -fno-strict-aliasing
 
 CC = gcc
 
-ALL = FasTAN FastLTR FastTIR
+ALL = FasTAN FastLTR FasTIR FasTACO
 
 all: $(ALL)
 
@@ -12,13 +12,16 @@ GDB.c: gene_core.c gene_core.h
 GDB.h: gene_core.h
 
 FasTAN: FasTAN.c alncode.c alncode.h ANO.c ANO.h GDB.c GDB.h ONElib.c ONElib.h align.c align.h
-	$(CC) $(CFLAGS) -o FasTAN FasTAN.c alncode.c align.c ANO.c GDB.c gene_core.c ONElib.c -lm -lz
+	$(CC) $(CFLAGS) -o FasTAN FasTAN.c alncode.c align.c ANO.c GDB.c gene_core.c ONElib.c -lm -lz -lpthread
 
 FastLTR: FastLTR.c alncode.c alncode.h ANO.c ANO.h GDB.c GDB.h ONElib.c ONElib.h align.c align.h
-	$(CC) $(CFLAGS) -o FastLTR FastLTR.c alncode.c align.c ANO.c GDB.c gene_core.c ONElib.c -lm -lz
+	$(CC) $(CFLAGS) -o FastLTR FastLTR.c alncode.c align.c ANO.c GDB.c gene_core.c ONElib.c -lm -lz -lpthread
 
-FastTIR: FastTIR.c alncode.c alncode.h ANO.c ANO.h GDB.c GDB.h ONElib.c ONElib.h align.c align.h
-	$(CC) $(CFLAGS) -o FastTIR FastTIR.c alncode.c align.c ANO.c GDB.c gene_core.c ONElib.c -lm -lz
+FasTIR: FasTIR.c alncode.c alncode.h ANO.c ANO.h GDB.c GDB.h ONElib.c ONElib.h align.c align.h
+	$(CC) $(CFLAGS) -o FasTIR FasTIR.c alncode.c align.c ANO.c GDB.c gene_core.c ONElib.c -lm -lz -lpthread
+
+FasTACO: FasTACO.c TACO.c TACO.h GDB.c GDB.h ONElib.c ONElib.h align.c align.h
+	$(CC) $(CFLAGS) -o FasTACO FasTACO.c TACO.c align.c GDB.c gene_core.c ANO.c ONElib.c -lm -lz -lpthread
 
 clean:
 	rm -f $(ALL)

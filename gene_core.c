@@ -158,7 +158,10 @@ char *Root(char *name, char *suffix)
     find += 1;
   if (suffix == NULL)
     { dot = strrchr(find,'.');
-      path = Strndup(find,dot-find,"Extracting root");
+      if (dot == NULL)
+        path = Strdup(find,"Allocating root");
+      else
+        path = Strndup(find,dot-find,"Extracting root");
     }
   else
     { epos  = strlen(find);
