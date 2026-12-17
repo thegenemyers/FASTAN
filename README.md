@@ -21,7 +21,8 @@ The capabilities of such a utlity can be partitioned into 3 parts:
 an estimate of the unit size,
 (b) partitioning of a detected interval into individual subunits, and
 (c) reporting a model of the units composing a specific array.
-The current version of FasTAN can perform (a) and (b) but not yet (c).
+The current version of FasTAN can perform (a) and (b) and (c) for tandems
+with units over 5bp and at least 4 full copies.
 
 FasTAN is part of the "Fast" series of tools developed primarily by EWM.
 As such its outputs are ONE files describing alignments (files with extension .1aln)
@@ -45,7 +46,7 @@ version with ONEview (which is also in the FASTGA repo).
 ## FasTAN Reference
 
 ```
-Usage: FasTAN [-vamp] [-T(8)] [-o<target>] <source:path>[<fa_extn>|<1_extn>|.1gdb]
+Usage: FasTAN [-vampc] [-T(8)] [-o<target>] <source:path>[<fa_extn>|<1_extn>|.1gdb]
 
            <fa_extn> = (.fa|.fna|.fasta)[.gz]
            <1_extn>  = any valid 1-code sequence file type
@@ -53,7 +54,8 @@ Usage: FasTAN [-vamp] [-T(8)] [-o<target>] <source:path>[<fa_extn>|<1_extn>|.1gd
       -v: Verbose mode, output statistics as proceed.
       -a: Make a .1aln of all the hits found.
       -m: Make a .1ano mask of the hits found.
-      -p: Parse hits into units.
+      -p: Parse hits into units (for .1ano file)
+      -c: Compute a consensus unit (for .1ano file)
 
       -o: Root path of .1aln/.1ano file (default root path of input).
       -T: Number of threads to use.
@@ -70,6 +72,10 @@ the average identity of the alignment.
 If the -p option is set, then the -m option must also be set, and the .1ano file
 also contains a P-line that describes the partitioning of the TA interval into
 units.
+If the -c option is set, then the -m option must also be set, and the .1ano file
+will also contain a L-line label that is the estimated consensus sequence for the
+tandem's unit.  This later is currently only produced for tandems with units of 6
+or more base pairs and 4 or more complete copies thereof.
 
 By default 8 threads are used and the output file names are the root name of the
 input with a .1aln or .1ano suffix as per the options.  You can direct the output
