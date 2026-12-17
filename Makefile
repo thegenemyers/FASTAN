@@ -11,8 +11,8 @@ all: $(ALL)
 GDB.c: gene_core.c gene_core.h
 GDB.h: gene_core.h
 
-FasTAN: FasTAN.c alncode.c alncode.h ANO.c ANO.h GDB.c GDB.h ONElib.c ONElib.h align.c align.h
-	$(CC) $(CFLAGS) -o FasTAN FasTAN.c alncode.c align.c ANO.c GDB.c gene_core.c ONElib.c -lm -lz -lpthread
+FasTAN: FasTAN.c alncode.c alncode.h ANO.c ANO.h GDB.c GDB.h ONElib.c ONElib.h align.c align.h multi.c multi.h fastcon.c fastcon.h
+	$(CC) $(CFLAGS) -o FasTAN FasTAN.c alncode.c fastcon.c multi.c align.c ANO.c GDB.c gene_core.c ONElib.c -lm -lz -lpthread
 
 FastLTR: FastLTR.c alncode.c alncode.h ANO.c ANO.h GDB.c GDB.h ONElib.c ONElib.h align.c align.h
 	$(CC) $(CFLAGS) -o FastLTR FastLTR.c alncode.c align.c ANO.c GDB.c gene_core.c ONElib.c -lm -lz -lpthread

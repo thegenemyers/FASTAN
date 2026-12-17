@@ -22,6 +22,7 @@
 #include "ANO.h"
 #include "align.h"
 #include "alncode.h"
+#include "fastcon.h"
 
 #undef   PROLOG
 #undef   SORT1
@@ -33,21 +34,30 @@
 #undef   SHOW_BITVEC
 #undef   SHOW_PARSE
 
+#undef   DEBUG_EULER
+#undef   SHOW_CLUSTER
+#undef   DEBUG_EULER2
+#undef   SHOW_EULER2
+#undef   DEBUG_EULER3
+#undef   DEBUG_EULER4
+
 #define DIAG_MAX        30000
 #define DIAG_MIN            2
 #define BLOCK_OVERLAP  0x6000
 
 #define TSPACE     100
-#define VERSION  "0.9"
+#define VERSION  "0.5"
 #define MBUF_LEN   200  //  Must be even
 
-static char *Usage = "[-vamp] [-T(8)] [-o<target>] <source:path>[<fa_extn>|<1_extn>|.1gdb]";
+static char *Usage = "[-vampc] [-G<root>] [-T(8)] [-o<target>] <source:path>[<fa_extn>|<1_extn>|.1gdb]";
 
-static int NTHREADS;
-static int VERBOSE;
-static int MAKE_ALN;
-static int MAKE_ANO;
-static int PARSE;
+static int   NTHREADS;
+static int   VERBOSE;
+static int   MAKE_ALN;
+static int   MAKE_ANO;
+static int   PARSE;
+static int   CONSENSUS;
+static char *GRAPHS;
 
 static char dna[4] = { 'a', 'c', 'g', 't' };
 
@@ -179,8 +189,8 @@ static int64 *bitvec_partition(uint8 *seq, int *len, uint8 *pat, int patlen, int
 
   if (patlen > unit) patlen = unit;
 
-  int nblocks = (patlen>>6);
-  int patrem  = (patlen & 0x3f);
+  int nblocks = ((patlen-1)>>6);
+  int patrem  = patlen - (nblocks<<6);
   int seqlen  = *len;
   int var     = (unit-2)/3+1;
   uint64 bit  = (0x1llu << (patrem-1));
@@ -553,6 +563,7 @@ static int best_seed(uint8 *seq, int len, uint16 *alive, int xmer, int unit)
   return (kloc);
 }
 
+
 /*******************************************************************************************
  *
  *  DIAGONAL HITS DETECTOR
@@ -649,8 +660,6 @@ static int spectrum_block(uint8 *seq, int off, int len, S_Bundle *bundle)
   uint8  *s7;
   int     l7;
   double  freq[4];
-
-  if (len < 8) return (0);
 
   count = (uint16 *) bundle->block;
   index = count + 0x10000;
@@ -886,15 +895,10 @@ static int spectrum_block(uint8 *seq, int off, int len, S_Bundle *bundle)
               }
 
             if (MAKE_ANO)
-              { char mstring[20];
-                int  mlen;
-
-                oneInt(mfile,0) = mscf;
+              { oneInt(mfile,0) = mscf;
                 oneInt(mfile,1) = path->bbpos + moff;
-                oneInt(mfile,2) = path->aepos + moff;
+                oneInt(mfile,2) = path->bepos + moff;
                 oneWriteLine(mfile,'M',0,NULL);
-                mlen = sprintf(mstring,"%d",unit);
-                oneWriteLine(mfile,'L',mlen,mstring);
                 oneInt(mfile,0) = (100.*path->diffs) / (path->aepos-path->abpos);
                 oneWriteLine(mfile,'X',0,NULL);
               }
@@ -921,6 +925,8 @@ static int spectrum_block(uint8 *seq, int off, int len, S_Bundle *bundle)
               { for (f = (path->abpos-off); f < end; f++)
                   seq[f] = 4;
                 end = path->bepos-off;
+                for (f = beg; f < end; f++)
+                  seq[f] = 4;
 
 #ifdef SHOW_ALIGNMENTS
                 printf("  Near Tandem len = %d gap = %d\n",
@@ -929,9 +935,12 @@ static int spectrum_block(uint8 *seq, int off, int len, S_Bundle *bundle)
 #endif
               }
             else
-              { if (PARSE)
-                  { int    xmer, kloc, len;
-                    int64 *part;
+              { if (PARSE || CONSENSUS)
+                  { int     xmer, kloc, len;
+                    int64  *part; 
+                    uint8 **sarr;
+                    int     n, nmin, nmax;
+                    char   *con;
 
                     if (unit < 8)
                       xmer = 8;
@@ -944,14 +953,75 @@ static int spectrum_block(uint8 *seq, int off, int len, S_Bundle *bundle)
                     len  = end-beg;
                     part = bitvec_partition(seq+beg,&len,seq+beg+kloc,xmer,unit);
 
-                    oneWriteLine(mfile,'P',len,part);
+                    if (PARSE)
+                      oneWriteLine(mfile,'P',len,part);
 
+#ifdef DEBUG_EULER2
+		    printf(" %4d: %6d\n",0,part[0]);
+                    for (f = 1; f < len; f++)
+                      printf(" %4d: %6d  %3d\n",f,part[f],part[f]-part[f-1]);
+                    fflush(stdout);
+#endif
+
+                    if (CONSENSUS)
+                      { len -= 1;
+                        sarr = malloc(sizeof(uint8 *)*len);
+                        nmin = nmax = part[1]-part[0];
+                        for (f = 0; f < len; f++) 
+                          { sarr[f] = seq+beg+part[f];
+                            part[f] = n = part[f+1]-part[f];
+                            if (n < nmin)
+                              nmin = n;
+                            else if (n > nmax)
+                              nmax = n;
+                          }
+
+                        int hist[(nmax-nmin)+1];
+                        int small;
+
+                        for (f = nmin; f <= nmax; f++)
+                          hist[f-nmin] = 0;
+                        for (f = 0; f < len; f++)
+                          hist[part[f]-nmin] += 1;
+#ifdef SHOW_EULER2
+                        printf("\nHistogram of parse lengths\n");
+                        for (f = nmin; f <= nmax; f++)
+                          if (hist[f-nmin] > 0)
+                            printf("  %5d: %6d\n",f,hist[f-nmin]);
+#endif
+                        small = 0;
+                        for (f = nmin; f < 6 && f <= nmax; f++)
+                          small += hist[f-nmin];
+
+                        if (small > .6*len)
+                          ; // printf("Will use trie\n");
+                        else if (len <= 3)
+                          ; // printf("Less than 4 instances\n");
+                        else
+                          { if (GRAPHS != NULL && len >= 500)
+                              { char dotname[strlen(GRAPHS)+50];
+
+                                sprintf(dotname,"%s.%d.%lld",GRAPHS,mscf,moff+path->bbpos);
+                                con = consed(len,sarr,part,dotname);
+                              }
+                            else
+                               con = consed(len,sarr,part,NULL);
+                            if (con != NULL)
+                              { oneWriteLine(mfile,'L',strlen(con),con);
+                                // printf("Consensus: %s\n",con);
+                                free(con);
+                              }
+                          }
+
+                        free(sarr);
+                      }
+    
                     free(part);
                   }
-              }
 
-	    for (f = beg; f < end; f++)
-              seq[f] = 4;
+                for (f = beg; f < end; f++)
+                  seq[f] = 4;
+              }
 
             if (path->aepos > outhit)
               outhit = path->aepos;
@@ -998,9 +1068,6 @@ static void *compress_thread(void *args)
 #endif
 
   clen = gdb->contigs[i].clen;
-
-  if (clen < 8)                  //  Too short to hold an 8-mer: nothing to scan
-    goto release;
   bundle->align->aseq  = bundle->align->bseq = (char *) buffer;
   bundle->align->alen  = bundle->align->blen = clen;
   bundle->over->bread  = i;
@@ -1024,7 +1091,6 @@ static void *compress_thread(void *args)
           }
       }
 
-release:
   pthread_mutex_lock(&TMUTEX);   //  Put this thread back on the avail stack
     Tstack[Tavail++] = bundle->tid;
   pthread_mutex_unlock(&TMUTEX);
@@ -1063,16 +1129,20 @@ int main(int argc, char *argv[])
 
     NTHREADS  = 8;
     TRGT_PATH = NULL;
+    GRAPHS    = NULL;
 
     j = 1;
     for (i = 1; i < argc; i++)
       if (argv[i][0] == '-')
         switch (argv[i][1])
         { default:
-            ARG_FLAGS("vamp")
+            ARG_FLAGS("vampc")
             break;
           case 'o':
             TRGT_PATH = argv[i]+2;
+            break;
+          case 'G':
+            GRAPHS = argv[i]+2;
             break;
           case 'T':
             ARG_NON_NEGATIVE(NTHREADS,"number of threads to use");
@@ -1082,10 +1152,11 @@ int main(int argc, char *argv[])
         argv[j++] = argv[i];
     argc = j;
 
-    VERBOSE  = flags['v'];
-    MAKE_ALN = flags['a'];
-    MAKE_ANO = flags['m'];
-    PARSE    = flags['p'];
+    VERBOSE   = flags['v'];
+    MAKE_ALN  = flags['a'];
+    MAKE_ANO  = flags['m'];
+    PARSE     = flags['p'];
+    CONSENSUS = flags['c'];
 
     if (argc != 2)
       { fprintf(stderr,"Usage: %s %s\n",Prog_Name,Usage);
@@ -1096,7 +1167,10 @@ int main(int argc, char *argv[])
         fprintf(stderr,"      -v: Verbose mode, output statistics as proceed.\n");
         fprintf(stderr,"      -a: Make a .1aln of all the hits found.\n");
         fprintf(stderr,"      -m: Make a .1ano mask of the hits found.\n");
-        fprintf(stderr,"      -p: Parse hits into units.\n");
+        fprintf(stderr,"      -p: Parse hits into units. (for .1ano file)\n");
+        fprintf(stderr,"      -c: Compute a consensus unit (for .1ano file)\n");
+        fprintf(stderr,"\n");
+        fprintf(stderr,"      -G: Make .dot graphs of the consensus panels (if -c set).\n");
         fprintf(stderr,"\n");
         fprintf(stderr,"      -o: Root path of .1aln/.1ano file (default root path of input).\n");
         fprintf(stderr,"      -T: Number of threads to use.\n");
@@ -1108,7 +1182,11 @@ int main(int argc, char *argv[])
         exit (1);
       }
     if (PARSE && !MAKE_ANO)
-      { fprintf(stderr,"%s: Must set at least one of -m if set -p option\n",Prog_Name);
+      { fprintf(stderr,"%s: Must set -m if set -p option\n",Prog_Name);
+        exit (1);
+      }
+    if (CONSENSUS && !MAKE_ANO)
+      { fprintf(stderr,"%s: Must set -m if set -c option\n",Prog_Name);
         exit (1);
       }
   }
@@ -1136,12 +1214,11 @@ int main(int argc, char *argv[])
         APATH = PathTo(spath);
       }
     else
-      { int tlen = strlen(TRGT_PATH);
-
-        if (tlen > 5 && strcasecmp(TRGT_PATH+(tlen-5),".1ano") == 0)
-          AROOT = Root(TRGT_PATH,".1ano");
+      { if (strcmp(TRGT_PATH + (strlen(TRGT_PATH)-4), ".1aln") ||
+            strcmp(TRGT_PATH + (strlen(TRGT_PATH)-4), ".1ano"))
+          AROOT = Root(TRGT_PATH,NULL);
         else
-          AROOT = Root(TRGT_PATH,".1aln");
+          AROOT = Root(TRGT_PATH,"");
         APATH = PathTo(TRGT_PATH);
       }
 
