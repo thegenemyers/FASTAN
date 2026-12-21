@@ -34,6 +34,14 @@
 #undef   SHOW_SEARCH
 #undef   SHOW_ALIGNMENTS
 
+static char *Usage = "[-vamp] [-T(8)] [-o<target>] <source:path>[<fa_extn>|<1_extn>|.1gdb]";
+
+static int NTHREADS;
+static int VERBOSE;
+static int MAKE_ALN;
+static int MAKE_ANO;
+static int PARSE;
+
   //  Block scheme: 32Kbp panels stepped by TIR_MAX, so consecutive panels
   //    overlap by 0x8000-TIR_MAX and every element up to that length lies wholly
   //    within at least one panel.  Masking stops an element being reported twice.
@@ -70,14 +78,6 @@
 
 #define TSPACE     100
 #define VERSION  "0.9"
-
-static char *Usage = "[-vamp] [-T(8)] [-o<target>] <source:path>[<fa_extn>|<1_extn>|.1gdb]";
-
-static int NTHREADS;
-static int VERBOSE;
-static int MAKE_ALN;
-static int MAKE_ANO;
-static int PARSE;
 
 static char dna[4] = { 'a', 'c', 'g', 't' };
 
@@ -709,7 +709,7 @@ int main(int argc, char *argv[])
     //  Get target root path (strip a .1aln or .1ano suffix if given)
 
     if (TRGT_PATH == NULL)
-      { AROOT = Root(spath,NULL);
+      { AROOT = strdup(Catenate(Root(spath,NULL),".tir","",""));
         APATH = PathTo(spath);
       }
     else
@@ -756,7 +756,7 @@ int main(int argc, char *argv[])
 
   { int i, i1, i2, i3, i4;
 
-    i = 0;
+	  i = 0;
     for (i1 = 3; i1 >= 0; i1 -= 1)
      for (i2 = 12; i2 >= 0; i2 -= 4)
       for (i3 = 48; i3 >= 0; i3 -= 16)

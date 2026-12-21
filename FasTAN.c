@@ -29,10 +29,10 @@
 #undef   SORT2
 #undef   SHOW_SEEDS
 #undef   SHOW_SEARCH
-#undef   SHOW_ALIGNMENTS
+#define  SHOW_ALIGNMENTS
 
 #undef   SHOW_BITVEC
-#undef   SHOW_PARSE
+#define  SHOW_PARSE
 
 #undef   DEBUG_EULER
 #undef   SHOW_CLUSTER
@@ -1194,31 +1194,26 @@ int main(int argc, char *argv[])
   //  Get GDB or make a temporary if a fasta
 
   { char *cpath, *APATH, *AROOT;
-    int   ftype;
 
-    ftype = Get_GDB_Paths(argv[1],NULL,&spath,&cpath,0);
+    Get_GDB_Paths(argv[1],NULL,&spath,&cpath,0);
 
     free(cpath);
 
-    if (MAKE_ANO && ftype != IS_GDB)
-      { fprintf(stderr,"%s: The source must be a GDB when masking (-m) is on\n",Prog_Name);
-        exit (1);
-      }
-  
     units = Get_GDB(gdb,spath,".",NTHREADS,NULL);
 
     //  Get target root path
 
     if (TRGT_PATH == NULL)
-      { AROOT = Root(spath,NULL);
+      { AROOT = strdup(Catenate(Root(spath,NULL),".tan","",""));
         APATH = PathTo(spath);
       }
     else
-      { if (strcmp(TRGT_PATH + (strlen(TRGT_PATH)-4), ".1aln") ||
-            strcmp(TRGT_PATH + (strlen(TRGT_PATH)-4), ".1ano"))
-          AROOT = Root(TRGT_PATH,NULL);
+      { int tlen = strlen(TRGT_PATH);
+
+        if (tlen > 5 && strcasecmp(TRGT_PATH+(tlen-5),".1ano") == 0)
+          AROOT = Root(TRGT_PATH,".1ano");
         else
-          AROOT = Root(TRGT_PATH,"");
+          AROOT = Root(TRGT_PATH,".1aln");
         APATH = PathTo(TRGT_PATH);
       }
 
@@ -1229,6 +1224,10 @@ int main(int argc, char *argv[])
     if (MAKE_ALN)
       { Ofile = open_Aln_Write(Catenate(APATH,"/",AROOT,".1aln"),NTHREADS,Prog_Name,VERSION,
                                Command_Line,TSPACE,spath,NULL,cpath);
+
+        oneAddProvenance(Ofile,Prog_Name,VERSION,Command_Line);
+
+        oneAddReference(Ofile,gdb->srcpath,1);
 
         Write_Skeleton(Ofile,gdb);
       }

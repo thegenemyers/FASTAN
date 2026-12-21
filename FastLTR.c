@@ -664,7 +664,7 @@ int main(int argc, char *argv[])
     //  Get target root path (strip a .1aln or .1ano suffix if given)
 
     if (TRGT_PATH == NULL)
-      { AROOT = Root(spath,NULL);
+      { AROOT = strdup(Catenate(Root(spath,NULL),".ltr","",""));
         APATH = PathTo(spath);
       }
     else

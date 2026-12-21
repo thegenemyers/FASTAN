@@ -6,11 +6,13 @@
 
 <font size ="4">**_Author:  Gene Myers_**<br>
 **_First:   Sept 30, 2025_**<br>
-**_Release v0.9: November 26, 2026_**<br>
+**_Release v0.92: December 21, 2026_**<br>
 
 - [FasTAN](#FasTAN) 
 - [FastLTR](#FastLTR)
 - [FasTIR](#FasTIR)
+- [FastMICRO](#FastMICRO)
+- [FastLC](#FastLC)
 - [FasTACO](#FasTACO)
 
 ## Overview
@@ -22,7 +24,11 @@ an estimate of the unit size,
 (b) partitioning of a detected interval into individual subunits, and
 (c) reporting a model of the units composing a specific array.
 The current version of FasTAN can perform (a) and (b) and (c) for tandems
-with units over 5bp and at least 4 full copies.
+with units over 5bp and at least 4 full copies.  Currently, separate program
+**FastMICRO** and **FastLC** find microsats over period 5 or less, and low
+complexity regions, respectively.  In a future version all 3 programs will
+be combined to provide a penultimate view of the tandem repeat landscape of
+a genome.
 
 FasTAN is part of the "Fast" series of tools developed primarily by EWM.
 As such its outputs are ONE files describing alignments (files with extension .1aln)
@@ -78,7 +84,7 @@ tandem's unit.  This later is currently only produced for tandems with units of 
 or more base pairs and 4 or more complete copies thereof.
 
 By default 8 threads are used and the output file names are the root name of the
-input with a .1aln or .1ano suffix as per the options.  You can direct the output
+input with a .tan.1aln or .tan.1ano suffix as per the options.  You can direct the output
 to a particular root path with the -o option, and control the number of threads
 with the -T option.
 
@@ -100,7 +106,8 @@ Usage: FastLTR [-vamp] [-T(8)] [-o<target>] <source:path>[<fa_extn>|<1_extn>|.1g
 
 FastLTR finds pairs of direct repeats 3-20Kbp apart, such as the long terminal repeats of
 LTR retrotransposons.  With -m each element is an interval labelled with its two LTR lengths
-(-p adds the inner LTR boundaries); the source must then be a 1GDB.
+(-p adds the inner LTR boundaries); the source must then be a 1GDB.  The default output
+names are the root name of the input with a .ltr.1aln or .ltr.1ano suffix.
 
 <a name="FasTIR"></a>
 
@@ -121,7 +128,43 @@ Usage: FasTIR [-vamp] [-T(8)] [-o<target>] <source:path>[<fa_extn>|<1_extn>|.1gd
 FasTIR finds terminal inverted repeats (two reverse-complementary arms separated by an
 interior of at least 50bp, as at the ends of DNA transposons).  With -m each element is an
 interval labelled with its two arm lengths (-p adds the inner arm boundaries); the source must
-then be a 1GDB.  Elements up to ~16Kbp are always found.
+then be a 1GDB.  Elements up to ~16Kbp are always found. The default output
+names are the root name of the input with a .tir.1aln or .tir.1ano suffix.
+
+<a name="FastMICRO"></a>
+
+## FastMICRO Reference
+
+```
+Usage: FastMICRO [-v] [-T(8)] [-l(15)] [-o<target>] <source:path>[<fa_extn>|<1_extn>|.1gdb]
+
+      -v: Verbose mode, output statistics as proceed.
+      -l: Minimum micro-sat length to report.
+
+      -o: Root path of .1aln/.1ano file (default root path of input).
+      -T: Number of threads to use.
+```
+
+FastMICRO finds high-identity (> 90%) micro satellite repeats (unit <= 5bp).  -l gives the minimum
+span of the micro-sats to report.  The default output name is the root name of the input with
+a .mic.1ano suffix.
+
+<a name="FastLC"></a>
+
+## FastLC Reference
+
+```
+Usage: FastLC [-v] [-T(8)] [-o<target>] <source:path>[<fa_extn>|<1_extn>|.1gdb]
+
+      -v: Verbose mode, output statistics as proceed.
+
+      -o: Root path of .1aln/.1ano file (default root path of input).
+      -T: Number of threads to use.
+```
+
+FastLC finds low complexity regions using a DUST-based scoring scheme.  
+The default output name is the root name of the input with
+a .lc.1ano suffix.
 
 <a name="FasTACO"></a>
 
