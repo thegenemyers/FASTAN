@@ -749,15 +749,15 @@ static void parseDie (OneFile *vf, char *format, ...)
   exit (1);
 }
 
-static inline char vfGetc(OneFile *vf)
-{ char c = getc(vf->f);
-  if (vf->linePos < 127)
-    vf->lineBuf[vf->linePos++] = c;
+static inline int vfGetc(OneFile *vf)
+{ int c = getc(vf->f);
+  if (c != EOF && vf->linePos < 127)
+    vf->lineBuf[vf->linePos++] = (char)c;
   return c;
 }
 
 static inline void eatWhite (OneFile *vf)
-{ char x = vfGetc(vf);
+{ int x = vfGetc(vf);
   if (x == ' ') // 200414: removed option to have tab instead of space
     return;
   parseDie (vf, "failed to find expected space separation character lineType %c", vf->lineType);
@@ -765,27 +765,30 @@ static inline void eatWhite (OneFile *vf)
 
 static inline char readChar(OneFile *vf)
 { eatWhite(vf);
-  return vfGetc(vf);
+  return (char)vfGetc(vf);
 }
 
 static inline char *readBuf(OneFile *vf)
-{ char x, *cp, *endBuf;
+{ int x;
+  char *cp, *endBuf;
 
   eatWhite (vf);
   endBuf = vf->numberBuf + 32;
   for (cp = vf->numberBuf; cp < endBuf ; cp++)
     { x = vfGetc(vf);
-      if (isspace(x) || x == '\0' || x == EOF)
+      if (x == EOF || isspace(x) || x == '\0')
         break;
-      *cp = x;
+      *cp = (char)x;
     }
   if (cp >= endBuf)
     { cp[-1] = 0;
       parseDie (vf, "overlong item %s", vf->numberBuf);
     }
   else
-    { ungetc (x, vf->f);
-      vf->linePos -= 1;
+    { if (x != EOF)
+        { ungetc (x, vf->f);
+          vf->linePos -= 1;
+        }
       *cp = 0;
     }
   return vf->numberBuf;
@@ -821,13 +824,18 @@ static inline void readString(OneFile *vf, char *buf, I64 n)
 { eatWhite (vf);
   if (vf->isCheckString)
     { char *cp = buf;
-      --cp;
-      while (n-- && (*++cp = vfGetc (vf)))
-        if (*cp == '\n' || *cp == EOF)
-      break;
+      int   c;
+      while (n--)
+        { c = vfGetc (vf);
+          if (c == 0 || c == '\n' || c == EOF)
+            { *cp = 0;
+              break;
+            }
+          *cp++ = (char)c;
+        }
       if (++n)
         parseDie (vf, "line too short %d", buf);
-      *++cp = 0;
+      *cp = 0;
     }
   else
     { if ((I64) fread (buf, 1, n, vf->f) != n)
@@ -837,7 +845,7 @@ static inline void readString(OneFile *vf, char *buf, I64 n)
 }
 
 static inline void readFlush (OneFile *vf) // reads to the end of the line and stores as comment
-{ char       x;
+{ int        x;
   int        n = 0;
   OneInfo   *li = vf->info['/'] ;
 
